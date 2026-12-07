@@ -6,6 +6,7 @@ export function createInteract(ctx) {
   const center = new THREE.Vector2(0, 0), list = [], occluders = [];
   const $ = id => document.getElementById(id);
   const promptEl = $('prompt'), holdEl = $('holding'), dropBtn = $('dropBtn');
+  holdEl.style.pointerEvents = 'auto'; holdEl.onclick = () => I.inspect(); // 모바일: 손에 든 물건 이름을 탭해 자세히 보기
   let current = null, lastText = null, lastHold = null;
   // 손에 든 물건은 레이어 1(카메라만 봄, 레이캐스트 제외)
   const setLayer = (o, l) => o.traverse(c => { c.layers.set(l); if (l !== 1) c.layers.enable(2); }); // 2 = 실내/모닥불 점광원 그림자
@@ -29,6 +30,7 @@ export function createInteract(ctx) {
       setLayer(item.mesh, 0);
       if (spot.slot) { spot.item = item; item.spot = spot; }
     },
+    inspect() { if (ctx.state.mode === 'play' && I.hand?.inspect) I.hand.inspect(); },
     drop() { ctx.shadowDirty?.(); const h = I.take(); if (h) h.onDrop ? h.onDrop(h) : I.place(h, h.home); },
     makeLog() {
       return { type: 'log', name: '장작', mesh: new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.4, 6), logMat),
@@ -50,7 +52,9 @@ export function createInteract(ctx) {
       if (text !== lastText) {
         lastText = text; promptEl.textContent = (ctx.isTouch ? '' : 'E  ') + text; promptEl.classList.toggle('hidden', !text);
       }
-      const hold = ctx.state.mode === 'play' && I.hand ? I.hand.name + (ctx.isTouch ? '' : ' · G 내려놓기') : '';
+      const dim = ctx.player.fov || I.hand?.mesh.position.x === 0 ? '0.25' : ''; // TV 집중·사진 자세히 보기 중엔 안내를 흐리게
+      if (promptEl.style.opacity !== dim) { promptEl.style.opacity = dim; $('crosshair').style.opacity = dim; }
+      const hold = ctx.state.mode === 'play' && I.hand ? I.hand.name + (I.hand.inspect ? (ctx.isTouch ? ' · 탭하여 자세히 보기' : ' · R 자세히 보기') : '') + (ctx.isTouch ? '' : ' · G 내려놓기') : '';
       if (hold !== lastHold) {
         lastHold = hold; holdEl.textContent = hold; holdEl.classList.toggle('hidden', !hold);
         dropBtn.classList.toggle('hidden', !(hold && ctx.isTouch));

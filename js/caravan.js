@@ -476,7 +476,14 @@ export function buildCaravan(ctx) {
     const blk = imat(0x111214, { roughness: 0.35, metalness: 0.2 });
     B(-w / 2 - 0.015, w / 2 + 0.015, -h / 2 - 0.015, h / 2 + 0.015, -0.035, -0.002, blk, g);
     rod(V(cx, cy + 0.1, cz - 0.05), V(cx, 2.9, cz - 0.05), 0.015, alu, G); // 천장 거치대
-    return { group: g, center: V(0, 0, 0), w, h };
+    const t = { group: g, center: V(0, 0, 0), w, h };
+    // 누워 있을 때 TV 화면 크게 보기(시야를 TV에 맞춰 확대)
+    const lying = () => ctx.player.seated && ctx.player.seatEye?.distanceTo(eye) < 0.01;
+    inter.add(g, () => !lying() || inter.hand ? null : ctx.player.fov ? 'TV에서 눈 떼기' : 'TV 화면 크게 보기', () => {
+      if (ctx.player.fov) { ctx.player.fov = null; return; }
+      ctx.player.focusOn(g.localToWorld(V(0, 0, 0)), w, h);
+    });
+    return t;
   })();
 
   // ================= 벽걸이 선반(예전 난로 자리) + 폴라로이드 카메라 + 사진 =================
@@ -512,15 +519,21 @@ export function buildCaravan(ctx) {
     g2.fillStyle = '#000'; g2.fillRect(0, 0, 512, 512);
     g2.drawImage(r.domElement, (Wd - sq) / 2, (Hd - sq) / 2, sq, sq, 0, 0, 512, 512);
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-    const pg = new THREE.Group(), img = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.3, color: 0x14120f, envMapIntensity: ENV_IN });
+    const pg = new THREE.Group(), img = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0x000000, roughness: 0.3, color: 0x14120f, envMapIntensity: ENV_IN });
     const paper = new THREE.Mesh(photoGeo, photoPaper); paper.castShadow = true; pg.add(paper);
     const pic = new THREE.Mesh(imgGeo, img); pic.position.set(0, 0.0095, 0.0007); pg.add(pic);
     const photo = { type: 'photo', name: '폴라로이드 사진', mesh: pg, handQuat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -0.3, 0.1)) };
+    const zoomed = () => pg.parent === ctx.camera && pg.position.x === 0;
+    photo.inspect = () => { // 눈앞으로 가져와 크게 보기 <-> 손 위치
+      if (zoomed()) { pg.position.set(0.2, -0.2, -0.42); pg.quaternion.copy(photo.handQuat); }
+      else { pg.position.set(0, 0, -0.14); pg.quaternion.identity(); }
+    };
     photo.onDrop = h => { // 내려놓으면 선반 위에 눕혀 둔다(사진은 사라지지 않음)
       const k = shelfN++ % 6;
       inter.place(h, spot(G, V(sx0 + 0.08 + k * 0.05, shY + 0.001 + k * 0.0013, 1.2 - (k % 2) * 0.03), new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, (k - 2.5) * 0.15))));
     };
     photo.stickTo = ray => {
+      if (zoomed()) return null;
       for (const hit of ray.intersectObject(G, true)) {
         const o = hit.object;
         if (!o.isMesh || o.material.visible === false || !hit.face || o === pic || o === paper) continue;
@@ -630,9 +643,9 @@ export function buildCaravan(ctx) {
       sink: sinkOn ? p.distanceTo(P_SINK) : null, kettle: kettle.state === 'heat' ? p.distanceTo(P_KETTLE) : null, record: playing ? p.distanceTo(P_REC) : null,
     }),
     update(dt, t) {
-      for (let i = developing.length - 1; i >= 0; i--) { // 폴라로이드 현상: 약 8초에 걸쳐 어둠 속에서 떠오름
-        const d = developing[i]; d.t += dt / 8; const k = Math.min(1, d.t) ** 1.5;
-        d.m.color.setRGB(0.08 + 0.92 * k, 0.07 + 0.93 * k, 0.06 + 0.94 * k); if (d.t >= 1) developing.splice(i, 1);
+      for (let i = developing.length - 1; i >= 0; i--) { // 폴라로이드 현상: 약 3초에 걸쳐 어둠 속에서 떠오름
+        const d = developing[i]; d.t += dt / 3; const k = Math.min(1, d.t) ** 1.5;
+        d.m.color.setRGB(0.08 + 0.92 * k, 0.07 + 0.93 * k, 0.06 + 0.94 * k); d.m.emissive.setScalar(0.3 * k); // 어두운 곳에서도 사진이 읽히게 if (d.t >= 1) developing.splice(i, 1);
       }
       if (flashMat.emissiveIntensity > 0) flashMat.emissiveIntensity = Math.max(0, flashMat.emissiveIntensity - dt * 30);
       const a = 1 - Math.exp(-dt * 6);

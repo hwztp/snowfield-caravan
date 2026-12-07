@@ -68,6 +68,7 @@ addEventListener('keydown', e => {
   if (state.mode !== 'play' || e.repeat) return;
   if (e.code === 'KeyE') ctx.inter.press();
   if (e.code === 'KeyG') ctx.inter.drop();
+  if (e.code === 'KeyR') ctx.inter.inspect();
 });
 $('prompt').onclick = () => ctx.inter.press();
 $('dropBtn').onclick = () => ctx.inter.drop();

@@ -22,16 +22,24 @@ export function createPlayer(ctx) {
   const vel = new THREE.Vector2(), keys = {}, tgt = new THREE.Vector3(), touchMove = { x: 0, y: 0 };
   camera.position.set(pos.x, pos.y + EYE, pos.z);
 
-  const P = { pos, bob: true, onStep: null, onTap: null, get seated() { return !!seat; } };
+  const P = { pos, bob: true, onStep: null, onTap: null, fov: null, get seated() { return !!seat; }, get seatEye() { return seat?.eye; } };
   addEventListener('keydown', e => { keys[e.code] = true; });
   addEventListener('keyup', e => { keys[e.code] = false; });
   addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-  const look = (dx, dy, s = 0.0022) => { yaw -= dx * s; pitch = Math.max(-1.45, Math.min(1.45, pitch - dy * s)); };
+  // 확대 중엔 시점 회전도 느리게
+  const look = (dx, dy, s = 0.0022 * camera.fov / 70) => { yaw -= dx * s; pitch = Math.max(-1.45, Math.min(1.45, pitch - dy * s)); };
   document.addEventListener('mousemove', e => { if (document.pointerLockElement && state.mode === 'play') look(e.movementX, e.movementY); });
 
   // 앉기/눕기: 시점이 eye 위치로 부드럽게 이동, 이동키/Space/E(빈 곳)로 일어남
   P.sit = (eye, y, p) => { if (!seat) seat = { from: pos.clone() }; seat.eye = eye.clone(); yaw = y; pitch = p; vel.set(0, 0); };
-  P.stand = () => { if (seat) { pos.copy(seat.from); seat = null; } };
+  P.stand = () => { if (seat) { pos.copy(seat.from); seat = null; } P.fov = null; };
+  // 화면 집중: 앉은 자리에서 대상(w x h, 정면 기준)을 바라보며 화면을 꽉 채우도록 시야각을 좁힌다
+  P.focusOn = (pt, w, h) => {
+    if (!seat) return;
+    const d = pt.clone().sub(seat.eye), dist = d.length(), m = 0.53; // 테두리가 살짝 보이게 여유
+    yaw = Math.atan2(-d.x, -d.z); pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
+    P.fov = THREE.MathUtils.radToDeg(Math.max(2 * Math.atan(h * m / dist), 2 * Math.atan(w * m / dist / camera.aspect)));
+  };
 
   P.update = dt => {
     let ix = 0, iz = 0;
@@ -43,6 +51,8 @@ export function createPlayer(ctx) {
       ix += touchMove.x; iz += touchMove.y;
       if (seat && (Math.abs(ix) + Math.abs(iz) > 0.3 || keys.Space)) P.stand();
     }
+    const fv = P.fov ?? 70;
+    if (Math.abs(camera.fov - fv) > 0.01) { camera.fov += (fv - camera.fov) * (1 - Math.exp(-dt * 5)); camera.updateProjectionMatrix(); }
     if (seat) { camera.position.lerp(seat.eye, 1 - Math.exp(-dt * 4)); camera.rotation.set(pitch, yaw, 0); return; }
 
     const len = Math.hypot(ix, iz); if (len > 1) { ix /= len; iz /= len; }

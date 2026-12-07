@@ -6,6 +6,7 @@ import { texSet, pbr, loadTex, worldUV } from './textures.js';
 import { createNature } from './nature.js';
 
 export const WATER = -1.5;
+export const TREELINE = 900; // 이 높이 아래 산비탈에만 침엽수림
 // 호수: 타원 반축 3km x 2km -> 면적 약 18.8km². 평균 수심 530m로 보면 약 10km³ (보이는 건 수면이라 깊이는 근거리만 표현)
 export const LAKE = { x: 0, z: 2022, a: 3000, b: 2000 }; // 가까운 호숫가는 카라반에서 약 20m
 export const FIRE = { x: 3.6, z: 6.4 };
@@ -59,22 +60,31 @@ export function terrainH(x, z) {
   let h = fbm(x * 0.006 + 3.1, z * 0.006 - 1.7, 4) * 12 * ss(14, 45, r) * ss(-20, 150, Math.abs(x) * 0.7 - z) // 평야의 완만한 언덕(0~12m), 호수 쪽 시야는 평평하게
     + (fbm(x * 0.03, z * 0.03, 3) - 0.5) * 1.2 * ss(6, 20, r);                   // 잔물결
   const e = lakeE(x, z);
-  h += ss(3200, 7000, r) * ss(1.12, 1.6, e) * (ridged(x * 0.00035, z * 0.00035, 6) * 2600 + 150); // 설산
+  h += ss(1600, 3500, r) * ss(1.0, 1.4, e) * (ridged(x * 0.00035, z * 0.00035, 4) * 1800 + 120); // 가까워진 만큼 높이·잔주름은 줄여 벽처럼 보이지 않게 // 설산(이전보다 50% 가까이, 호숫가에서 바로 솟음)
   const lake = ss(1.0, 0.975, e);
   return h * (1 - lake) + (WATER - 4 - 60 * ss(0.97, 0.85, e)) * lake;
 }
 
 // 눈+바위 혼합 재질(지형/바위 공용). 정점 속성 rock(0=눈, 1=바위)
-export function snowRockMat(rockScale = 0.2) {
+export function snowRockMat(rockScale = 0.2, forest = false) {
   const snow = texSet('snow_02'), rock = texSet('rock_face');
   const m = new THREE.MeshStandardMaterial({ map: snow.map, normalMap: snow.normalMap, roughnessMap: snow.roughnessMap, roughness: 0.9, color: 0xf2f5f8 });
   m.onBeforeCompile = sh => {
     sh.uniforms.rockMap = { value: rock.map }; sh.uniforms.rockNor = { value: rock.normalMap }; sh.uniforms.rs = { value: rockScale };
-    sh.vertexShader = 'attribute float rock;\nvarying float vRock;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRock = rock;');
-    sh.fragmentShader = 'uniform sampler2D rockMap;\nuniform sampler2D rockNor;\nuniform float rs;\nvarying float vRock;\n' + sh.fragmentShader
+    const F = forest ? '#define FOREST\n' : '';
+    sh.vertexShader = F + 'attribute float rock;\nvarying float vRock;\n#ifdef FOREST\nattribute float forest;\nvarying float vForest;\n#endif\n'
+      + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRock = rock;\n#ifdef FOREST\nvForest = forest;\n#endif');
+    sh.fragmentShader = F + 'uniform sampler2D rockMap;\nuniform sampler2D rockNor;\nuniform float rs;\nvarying float vRock;\n#ifdef FOREST\nvarying float vForest;\n#endif\n' + sh.fragmentShader
       .replace('#include <map_fragment>', `
         vec3 sA = texture2D(map, vMapUv).rgb, sB = texture2D(map, vMapUv * 0.137 + 0.31).rgb;
-        diffuseColor.rgb *= mix(mix(sA, sB, 0.5), texture2D(rockMap, vMapUv * rs).rgb * vec3(0.62, 0.64, 0.68), vRock);`)
+        diffuseColor.rgb *= mix(mix(sA, sB, 0.5), vec3(dot(texture2D(rockMap, vMapUv * rs).rgb, vec3(0.3, 0.55, 0.15))) * vec3(0.6, 0.63, 0.68), vRock); // 회청색 화강암 톤
+        #ifdef FOREST
+          // 먼 산비탈의 눈 덮인 침엽수림: 나무 크기(약 5m) 무늬의 짙은 녹색 수관 + 위에 얹힌 눈
+          float crown = 0.6 + 0.4 * smoothstep(0.32, 0.6, texture2D(rockMap, vMapUv * 0.9 + 0.17).g);
+          float capSnow = smoothstep(0.55, 0.8, texture2D(map, vMapUv * 0.5 + 0.4).r);
+          vec3 treeCol = mix(vec3(0.04, 0.06, 0.045), vec3(0.72, 0.77, 0.8), capSnow * 0.5);
+          diffuseColor.rgb = mix(diffuseColor.rgb, treeCol, vForest * crown * 0.95);
+        #endif`)
       .replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
         'vec3 mapN = mix(texture2D( normalMap, vNormalMapUv ).xyz, texture2D(rockNor, vNormalMapUv * rs).xyz, vRock) * 2.0 - 1.0;');
   };
@@ -88,13 +98,17 @@ function buildTerrain(N, E) {
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) { const x = map(p.getX(i)), z = map(p.getZ(i)); p.setXYZ(i, x, terrainH(x, z), z); }
   g.computeVertexNormals();
-  const n = g.attributes.normal, uv = new Float32Array(p.count * 2), rock = new Float32Array(p.count);
+  const n = g.attributes.normal, uv = new Float32Array(p.count * 2), rock = new Float32Array(p.count), forest = new Float32Array(p.count);
   for (let i = 0; i < p.count; i++) {
     uv[i * 2] = p.getX(i) / 5; uv[i * 2 + 1] = p.getZ(i) / 5;
-    rock[i] = ss(0.8, 0.6, n.getY(i)) * ss(20, 120, p.getY(i)) + ss(-2, -4, p.getY(i)) * 0.6; // 가파른 산비탈 + 물속 바닥
+    rock[i] = ss(0.6, 0.4, n.getY(i)) * ss(20, 120, p.getY(i)) + ss(-2, -4, p.getY(i)) * 0.6; // 가파른 산비탈 + 물속 바닥
+    const x = p.getX(i), z = p.getZ(i), y = p.getY(i);
+    forest[i] = ss(0.36, 0.48, fbm(x * 0.0025 + 3, z * 0.0025, 3)) * ss(TREELINE, TREELINE - 200, y) * ss(0.4, 0.6, n.getY(i))
+      * ss(1.03, 1.06, lakeE(x, z)) * ss(900, 2000, Math.hypot(x, z)) * (y > WATER + 1 ? 1 : 0);
   }
+  g.setAttribute('forest', new THREE.BufferAttribute(forest, 1));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('rock', new THREE.BufferAttribute(rock, 1));
-  const m = new THREE.Mesh(g, snowRockMat(0.25)); m.receiveShadow = true; m.frustumCulled = false; return m;
+  const m = new THREE.Mesh(g, snowRockMat(0.25, true)); m.receiveShadow = true; m.frustumCulled = false; return m;
 }
 
 function softTex() {
@@ -319,7 +333,7 @@ export function createWorld(ctx) {
   W.update = (dt, t) => {
     if (W.auto) W.tod = (W.tod + dt / 900) % 1; // 한 바퀴 15분
     applyTod(W.tod);
-    scene.fog.density = 0.00006 + 0.0012 * W.snow * W.snow;
+    scene.fog.density = 0.00004 + 0.0008 * W.snow * W.snow; // 맑은 날엔 건너편 숲이 보이도록 옅게
     const cp = camera.position;
     sky.position.copy(cp); skyG.position.copy(cp);
     // 햇빛 그림자는 저장해 두고, 플레이어가 중심에서 12m 벗어나거나 해가 움직였을 때만 다시 그린다

@@ -2,7 +2,7 @@
 // world.js와 순환 import이므로 모듈 최상위에서는 world.js 값을 쓰지 않는다(함수 안에서만 사용).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { terrainH, lakeE, rng, ss, fbm, WATER, snowRockMat, FIRE } from './world.js';
+import { terrainH, lakeE, rng, ss, fbm, WATER, TREELINE, snowRockMat, FIRE } from './world.js';
 import { pbr, canvasTex, worldUV } from './textures.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -168,22 +168,41 @@ export function createNature(ctx, W) {
   const leafMat = new THREE.MeshStandardMaterial({ map: needles, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9 });
   const barkMat = pbr('pine_bark', { color: 0x9a8a7a }, 0.8);
   const nearT = scatter(low ? 450 : 1000, 28, 380, 101, (x, z, r) => dry(x, z) && clear(x, z) && view(x, z) && (forest(x, z, 0.47) || r() < 0.12));
-  const midT = scatter(low ? 2500 : 6000, 380, 2800, 202, (x, z) => dry(x, z) && forest(x, z, 0.5) && slope(x, z) < 0.6);
+  const midT = scatter(low ? 1200 : 3000, 380, 800, 202, (x, z) => forest(x, z, 0.47) && dry(x, z) && slope(x, z) < 0.6);
   const placeTree = (p, M) => { const s = 0.65 + p.s * 0.75; return TRS(M, p.x, p.y - 0.15, p.z, p.a, s, s * (0.9 + p.s * 0.25), s); };
-  const nearGeo = spruceGeo(16, 8, 13, 3.2, true, 7), midGeo = spruceGeo(7, 5, 13, 3.2, true, 8), lowGeo = spruceGeo(4, 4, 13, 3.2, false, 9);
-  const trunk = trunkGeo(13, 0.28), midA = midT.filter(p => Math.hypot(p.x, p.z) < 1200), midB = midT.filter(p => Math.hypot(p.x, p.z) >= 1200);
+  const nearGeo = spruceGeo(16, 8, 13, 3.2, true, 7), midGeo = spruceGeo(7, 5, 13, 3.2, true, 8), trunk = trunkGeo(13, 0.28);
   G.add(chunked(nearGeo, leafMat, nearT, placeTree, true, 120), chunked(trunk, barkMat, nearT, placeTree, true, 120));
-  G.add(chunked(midGeo, leafMat, midA, placeTree, false, 400), chunked(trunk, barkMat, midA, placeTree, false, 400));
-  G.add(chunked(lowGeo, leafMat, midB, placeTree, false, 900)); // 1.2km 밖: 안개 속이라 단수 줄인 나무, 줄기 생략
+  G.add(chunked(midGeo, leafMat, midT, placeTree, false, 400), chunked(trunk, barkMat, midT, placeTree, false, 400));
   nearT.forEach(p => { const k = 0.3 * (0.65 + p.s * 0.75); W.colliders.push({ x0: p.x - k, x1: p.x + k, z0: p.z - k, z1: p.z + k }); });
 
-  // 먼 산자락의 숲(단순 원뿔, 나무 높이 경계선 아래)
-  const farT = scatter(low ? 3000 : 8000, 2600, 7500, 303, (x, z) => { const h = terrainH(x, z); return lakeE(x, z) > 1.05 && h > 5 && h < 750 && slope(x, z) < 0.8 && forest(x, z, 0.45); });
-  const coneG = new THREE.ConeGeometry(1, 1, 7); coneG.translate(0, 0.5, 0);
-  const cones = instanced(coneG, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }), farT, (p, M) => TRS(M, p.x, p.y - 1, p.z, p.a, 4 + p.s * 3, 14 + p.s * 10), false);
-  const c1 = new THREE.Color(0x1f3326), c2 = new THREE.Color(0x8c9a96), ct = new THREE.Color();
-  farT.forEach((p, i) => cones.setColorAt(i, ct.lerpColors(c1, c2, 0.2 + 0.5 * ss(200, 750, p.y))));
-  cones.receiveShadow = false; G.add(cones);
+  // 800m 밖 ~ 산비탈: 3D 가문비를 미리 찍은 사진(임포스터)을 카메라 쪽으로 도는 판에 붙여 빽빽하게 심는다(나무당 삼각형 2개)
+  const bbTex = (() => {
+    const rt = new THREE.WebGLRenderTarget(256, 512, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    const sc = new THREE.Scene(), R = 3.6, Ht = 13.6;
+    sc.add(new THREE.Mesh(nearGeo, new THREE.MeshBasicMaterial({ map: needles, alphaTest: 0.45, side: THREE.DoubleSide })));
+    sc.add(new THREE.Mesh(trunk, new THREE.MeshBasicMaterial({ color: 0x3a2c22 })));
+    const cam = new THREE.OrthographicCamera(-R, R, Ht, 0, -20, 20);
+    const r = ctx.renderer, prev = r.getRenderTarget();
+    r.setRenderTarget(rt); r.setClearColor(0x000000, 0); r.clear(); r.render(sc, cam); r.setRenderTarget(prev);
+    return { tex: rt.texture, R, Ht };
+  })();
+  const bbGeo = new THREE.PlaneGeometry(bbTex.R * 2, bbTex.Ht); bbGeo.translate(0, bbTex.Ht / 2, 0);
+  const bbN = bbGeo.attributes.normal; for (let i = 0; i < bbN.count; i++) bbN.setXYZ(i, 0, 1, 0); // 위쪽 법선: 하늘빛·햇빛을 고르게
+  const bbMat = new THREE.MeshStandardMaterial({ map: bbTex.tex, alphaTest: 0.35, roughness: 0.95, color: 0xb8c0b8 });
+  bbMat.onBeforeCompile = sh => { // 원통형 빌보드: 줄기 축(Y)은 고정, 카메라 쪽으로만 돈다
+    sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `
+      vec4 cW = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+      float bsx = length(instanceMatrix[0].xyz), bsy = length(instanceMatrix[1].xyz);
+      vec3 tc = cameraPosition - cW.xyz; tc.y = 0.0;
+      vec3 rt = normalize(vec3(tc.z, 0.0, -tc.x) + vec3(1e-5));
+      vec4 mvPosition = viewMatrix * vec4(cW.xyz + rt * transformed.x * bsx + vec3(0.0, transformed.y * bsy, 0.0), 1.0);
+      gl_Position = projectionMatrix * mvPosition;`);
+  };
+  const bbT = scatter(low ? 40000 : 120000, 800, 5200, 303, (x, z) => {
+    if (!forest(x, z, 0.5)) return false; // 숲 덩어리에 몰아 심어 빽빽하게
+    const h = terrainH(x, z); return h < TREELINE && h > WATER + 1 && lakeE(x, z) > 1.03 && slope(x, z) < 1.4;
+  });
+  G.add(chunked(bbGeo, bbMat, bbT, (p, M) => { const s = 0.7 + p.s * 0.8; return TRS(M, p.x, p.y - 0.5, p.z, 0, s, s * (0.85 + p.s * 0.3), s); }, false, 900));
 
   // ---- 자작나무 ----
   const birchMat = new THREE.MeshStandardMaterial({ map: birchTex(), roughness: 0.85 });
