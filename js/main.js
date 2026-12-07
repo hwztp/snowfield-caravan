@@ -1,0 +1,118 @@
+// 진입점: 렌더러(WebGL + CSS3D), 모드(시작/플레이/메뉴/노트북/책), 설정, 메인 루프
+import * as THREE from 'three';
+import { CSS3DRenderer } from 'three/addons/renderers/CSS3DRenderer.js';
+import { createWorld, LAKE } from './world.js';
+import { createPlayer } from './player.js';
+import { createInteract } from './interact.js';
+import { buildCaravan } from './caravan.js';
+import { createLaptop } from './laptop.js';
+import { createAudio } from './audio.js';
+import { createFootprints } from './footprints.js';
+
+const $ = id => document.getElementById(id);
+const isTouch = matchMedia('(pointer: coarse)').matches;
+if (isTouch) { document.body.classList.add('touch'); $('startHint').textContent = '탭하여 시작'; $('keysHint').textContent = '왼쪽 조이스틱 이동 · 오른쪽 드래그 시점 · 탭 상호작용'; }
+const state = { mode: 'start' };
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setClearColor(0x000000, 0); // 노트북 화면 "구멍"으로 CSS 레이어가 보이도록
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+$('gl').appendChild(renderer.domElement);
+const css = new CSS3DRenderer(); $('css3d').appendChild(css.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 900);
+camera.layers.enable(1); scene.add(camera);
+
+const vol = { master: 0.8, amb: 0.7, music: 0.6 };
+const silent = new Proxy({}, { get: () => () => {} }); // 오디오 시작 전/실패 시 대체
+const ctx = { scene, camera, renderer, state, isTouch, audio: silent, ui: {} };
+ctx.inter = createInteract(ctx);
+ctx.world = createWorld(ctx);
+ctx.player = createPlayer(ctx);
+ctx.caravan = buildCaravan(ctx);
+try { ctx.laptop = createLaptop(ctx); } catch (e) { console.error('노트북 초기화 실패', e); }
+const prints = createFootprints(scene);
+
+// ---- 모드/패널 ----
+ctx.lock = () => { if (isTouch) return; try { renderer.domElement.requestPointerLock()?.catch?.(() => {}); } catch (e) { /* 브라우저가 잠시 거부 */ } };
+function setMode(m) { state.mode = m; $('crosshair').classList.toggle('hidden', m !== 'play'); }
+ctx.ui.openPanel = (m, id) => { setMode(m); if (document.pointerLockElement) document.exitPointerLock(); $(id).classList.remove('hidden'); };
+ctx.ui.closePanel = id => { $(id).classList.add('hidden'); setMode('play'); ctx.lock(); };
+ctx.ui.warm = () => { const w = $('warm'); w.style.opacity = 1; clearTimeout(w._t); w._t = setTimeout(() => (w.style.opacity = 0), 1400); };
+let book = null, page = 0;
+const showPage = () => { $('bookTitle').textContent = book.title; $('bookText').textContent = book.pages[page]; $('bookPage').textContent = `${page + 1} / ${book.pages.length}`; };
+ctx.ui.openBook = b => { book = b; page = 0; showPage(); ctx.ui.openPanel('book', 'bookPanel'); };
+$('bookPrev').onclick = () => { page = Math.max(0, page - 1); showPage(); };
+$('bookNext').onclick = () => { page = Math.min(book.pages.length - 1, page + 1); showPage(); };
+$('bookClose').onclick = () => ctx.ui.closePanel('bookPanel');
+
+const openMenu = () => ctx.ui.openPanel('menu', 'menu');
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && state.mode === 'play') openMenu(); });
+renderer.domElement.addEventListener('click', () => { if (state.mode === 'play' && !document.pointerLockElement) ctx.lock(); });
+$('resume').onclick = () => ctx.ui.closePanel('menu');
+$('menuBtn').onclick = openMenu;
+
+$('start').addEventListener('click', () => {
+  $('start').classList.add('hidden');
+  try { ctx.audio = createAudio(); ctx.audio.setVolumes(vol); ctx.audio.start(); } catch (e) { console.error('오디오 초기화 실패', e); ctx.audio = silent; }
+  if (isTouch) { $('touch').classList.remove('hidden'); ctx.player.initTouch(); }
+  setMode('play'); ctx.lock();
+});
+
+addEventListener('keydown', e => {
+  if (e.code === 'Escape') { if (state.mode === 'laptop') ctx.laptop.close(); else if (state.mode === 'book') ctx.ui.closePanel('bookPanel'); }
+  if (state.mode !== 'play' || e.repeat) return;
+  if (e.code === 'KeyE') ctx.inter.press();
+  if (e.code === 'KeyG') ctx.inter.drop();
+});
+$('prompt').onclick = () => ctx.inter.press();
+$('dropBtn').onclick = () => ctx.inter.drop();
+ctx.player.onTap = () => ctx.inter.press();
+
+// ---- 설정 ----
+const QUALITY = [{ pr: 0.75, shadow: false, snow: 1500 }, { pr: 1, shadow: true, snow: 3500 }, { pr: 2, shadow: true, snow: 6000 }];
+function applyQuality(q) {
+  const c = QUALITY[q];
+  renderer.setPixelRatio(Math.min(devicePixelRatio, c.pr));
+  if (renderer.shadowMap.enabled !== c.shadow) {
+    renderer.shadowMap.enabled = c.shadow;
+    scene.traverse(o => o.material && [].concat(o.material).forEach(m => (m.needsUpdate = true)));
+  }
+  ctx.world.setSnowMax(c.snow);
+}
+const q0 = isTouch ? 0 : 1; $('quality').value = q0; applyQuality(q0);
+$('quality').onchange = e => applyQuality(+e.target.value);
+$('snow').oninput = e => (ctx.world.snow = +e.target.value);
+document.querySelectorAll('[data-tod]').forEach(b => (b.onclick = () => { ctx.world.tod = +b.dataset.tod; ctx.world.auto = false; $('autoTime').checked = false; }));
+$('autoTime').onchange = e => (ctx.world.auto = e.target.checked);
+for (const k of ['master', 'amb', 'music']) $('vol_' + k).oninput = e => { vol[k] = +e.target.value; ctx.audio.setVolumes(vol); };
+$('bob').onchange = e => (ctx.player.bob = e.target.checked);
+
+// ---- 발자국/발소리 ----
+const clock = new THREE.Clock();
+ctx.player.onStep = (p, yaw, side) => {
+  const snowy = ctx.world.onSnow(p.x, p.z);
+  if (snowy) prints.add(p.x, ctx.world.groundAt(p.x, p.z), p.z, yaw, side, clock.elapsedTime);
+  ctx.audio.step(snowy ? 'snow' : 'wood');
+};
+
+function resize() { renderer.setSize(innerWidth, innerHeight); css.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+const fireD = new THREE.Vector3();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime, cp = camera.position;
+  ctx.player.update(dt);
+  ctx.world.update(dt, t);
+  ctx.caravan.update(dt, t);
+  ctx.inter.update();
+  prints.update(t);
+  const s = ctx.caravan.sounds(cp);
+  ctx.audio.update(dt, t, {
+    snow: ctx.world.snow, inside: ctx.caravan.isInside(cp), lakeD: Math.max(0, Math.hypot(cp.x - LAKE.x, cp.z - LAKE.z) - LAKE.r),
+    fires: [{ d: cp.distanceTo(fireD.copy(ctx.world.fire.pos)), level: ctx.world.fire.level }, s.stove],
+    shower: s.shower, sink: s.sink, kettle: s.kettle, record: s.record,
+  });
+  renderer.render(scene, camera);
+  css.render(scene, camera);
+});

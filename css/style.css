@@ -1,0 +1,50 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe9f1; color: #4a4f57;
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  user-select: none; -webkit-user-select: none; touch-action: none; }
+#css3d, #gl { position: fixed; inset: 0; }
+#css3d { z-index: 0; pointer-events: none; }
+#gl { z-index: 1; }
+#gl canvas { display: block; }
+.hidden { display: none !important; }
+
+#crosshair { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%;
+  background: rgba(255,255,255,.85); box-shadow: 0 0 2px rgba(0,0,0,.45); z-index: 5; pointer-events: none; }
+#prompt { position: fixed; left: 50%; top: calc(50% + 26px); transform: translateX(-50%); z-index: 6; border: 0;
+  background: rgba(40,45,55,.55); color: #fff; border-radius: 14px; padding: 6px 14px; font-size: 15px; pointer-events: none; }
+.touch #prompt { pointer-events: auto; padding: 10px 18px; font-size: 16px; }
+#holding { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 6; pointer-events: none;
+  background: rgba(40,45,55,.45); color: #fff; border-radius: 12px; padding: 5px 12px; font-size: 13px; }
+#warm { position: fixed; inset: 0; z-index: 4; pointer-events: none; opacity: 0; transition: opacity 1.2s;
+  background: radial-gradient(ellipse at center, rgba(255,190,120,0) 40%, rgba(255,160,90,.35) 100%); }
+
+#start { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; background: linear-gradient(#c9d9e8dd, #eef2f6f2); cursor: pointer; text-align: center; padding: 20px; }
+#start h1 { font-size: 40px; font-weight: 600; letter-spacing: 4px; color: #5c7a68; }
+#start p { font-size: 18px; }
+#start small { opacity: .7; }
+
+.panel { position: fixed; z-index: 30; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, 92vw);
+  max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 22px 24px;
+  background: rgba(250,247,240,.95); border-radius: 18px; box-shadow: 0 10px 40px rgba(0,0,0,.2); }
+.panel h2 { font-size: 20px; color: #5c7a68; }
+.panel label { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 14px; }
+.panel label.inline { justify-content: flex-start; gap: 4px; }
+.panel input[type=range] { flex: 1; max-width: 220px; accent-color: #7e9884; }
+.panel button { border: 0; border-radius: 10px; padding: 8px 14px; background: #9db5a0; color: #fff; font-size: 14px; cursor: pointer; }
+.panel button:hover { background: #7e9884; }
+.panel input[type=text], .panel select { padding: 8px; border-radius: 8px; border: 1px solid #cdbfa3; font-size: 14px; background: #fff; user-select: text; -webkit-user-select: text; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+#laptopPanel { left: auto; right: 16px; top: auto; bottom: 16px; transform: none; width: min(360px, 92vw); }
+#ytMsg { font-size: 13px; color: #b0603f; min-height: 1em; }
+.book { width: min(520px, 92vw); }
+#bookText { white-space: pre-line; line-height: 1.9; font-size: 17px; min-height: 170px; font-family: "Nanum Myeongjo", serif; }
+
+#touch { position: fixed; inset: 0; z-index: 7; pointer-events: none; }
+#joy { position: absolute; left: 30px; bottom: 30px; width: 120px; height: 120px; border-radius: 50%;
+  background: rgba(255,255,255,.18); border: 2px solid rgba(255,255,255,.35); }
+#knob { position: absolute; left: 33px; top: 33px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.5); }
+#menuBtn, #dropBtn { position: absolute; pointer-events: auto; border: 0; border-radius: 12px; background: rgba(40,45,55,.45);
+  color: #fff; padding: 10px 14px; font-size: 16px; }
+#menuBtn { right: 14px; top: 14px; }
+#dropBtn { right: 14px; bottom: 30px; }

@@ -1,0 +1,19 @@
+설원의 카라반 - 출처 / 라이선스
+
+[엔진]
+- three.js r170 (MIT License) - https://threejs.org  (index.html의 import map으로 jsDelivr CDN에서 불러옴)
+
+[3D 모델]
+- 외부 에셋 없음. 카라반(caravan_reference.webp 참고), 가구, 소품, 나무, 모닥불, 의자 등
+  모든 모델은 이 프로젝트 코드(js/*.js)에서 로우폴리 파스텔 문법(플랫 셰이딩, 공통 팔레트)으로 직접 생성.
+
+[소리]
+- 외부 음원 파일 없음. 바람/물/불/발소리/효과음/레코드 음악 모두 WebAudio로 실시간 합성(js/audio.js).
+- 참고: 계획서는 "CC0 음원 사용"으로 확정되어 있었으나, 이번 버전은 파일 다운로드 없이 합성음으로 대체함.
+  CC0 음원(예: Kenney, freesound CC0, OpenGameArt CC0)을 추가하면 이 파일에 출처를 적을 것.
+
+[텍스트]
+- 게임 속 책 3권의 글은 이 프로젝트용으로 새로 쓴 문장.
+
+[유튜브]
+- 노트북 화면의 영상은 사용자가 붙여넣은 링크를 YouTube IFrame Player API로 재생(콘텐츠 권리는 각 영상 소유자).
