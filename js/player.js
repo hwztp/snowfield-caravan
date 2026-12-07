@@ -49,9 +49,10 @@ export function createPlayer(ctx) {
     const sp = keys.ShiftLeft || keys.ShiftRight ? SLOW : SPEED, s = Math.sin(yaw), c = Math.cos(yaw);
     const a = 1 - Math.exp(-dt * ACC);
     vel.x += ((ix * c + iz * s) * sp - vel.x) * a; vel.y += ((-ix * s + iz * c) * sp - vel.y) * a;
+    const px = pos.x, pz = pos.z;
     pos.x += vel.x * dt; pos.z += vel.y * dt;
     for (let i = 0; i < 2; i++) for (const b of world.colliders) if (b.on !== false) pushOut(pos, b);
-    world.constrain(pos);
+    world.constrain(pos, px, pz);
     pos.y += (world.groundAt(pos.x, pos.z) - pos.y) * (1 - Math.exp(-dt * 10));
 
     const spd = vel.length(), d = spd * dt;

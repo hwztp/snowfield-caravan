@@ -1,7 +1,8 @@
 // 진입점: 렌더러(WebGL + CSS3D), 모드(시작/플레이/메뉴/노트북/책), 설정, 메인 루프
 import * as THREE from 'three';
 import { CSS3DRenderer } from 'three/addons/renderers/CSS3DRenderer.js';
-import { createWorld, LAKE } from './world.js';
+import { createWorld, LAKE, lakeE } from './world.js';
+import { texConfig } from './textures.js';
 import { createPlayer } from './player.js';
 import { createInteract } from './interact.js';
 import { buildCaravan } from './caravan.js';
@@ -17,10 +18,13 @@ const state = { mode: 'start' };
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setClearColor(0x000000, 0); // 노트북 화면 "구멍"으로 CSS 레이어가 보이도록
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false; // 프레임당 1회만 갱신(물 반사 렌더가 그림자를 다시 그리지 않게)
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+texConfig.anisotropy = Math.min(isTouch ? 4 : 8, renderer.capabilities.getMaxAnisotropy());
 $('gl').appendChild(renderer.domElement);
 const css = new CSS3DRenderer(); $('css3d').appendChild(css.domElement);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 900);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.08, 30000);
 camera.layers.enable(1); scene.add(camera);
 
 const vol = { master: 0.8, amb: 0.7, music: 0.6 };
@@ -70,14 +74,14 @@ $('dropBtn').onclick = () => ctx.inter.drop();
 ctx.player.onTap = () => ctx.inter.press();
 
 // ---- 설정 ----
-const QUALITY = [{ pr: 0.75, shadow: false, snow: 1500 }, { pr: 1, shadow: true, snow: 3500 }, { pr: 2, shadow: true, snow: 6000 }];
+// 실내 점광원 그림자는 항상 켠다(빛이 벽을 넘지 않게). 품질은 햇빛 그림자·물 반사·풀·해상도만 조절
+const QUALITY = [{ pr: 0.75, sun: 0, snow: 1500, water: false, grass: false }, { pr: 1, sun: 2048, snow: 3500, water: true, grass: true }, { pr: 2, sun: 4096, snow: 6000, water: true, grass: true }];
 function applyQuality(q) {
   const c = QUALITY[q];
   renderer.setPixelRatio(Math.min(devicePixelRatio, c.pr));
-  if (renderer.shadowMap.enabled !== c.shadow) {
-    renderer.shadowMap.enabled = c.shadow;
-    scene.traverse(o => o.material && [].concat(o.material).forEach(m => (m.needsUpdate = true)));
-  }
+  const sun = ctx.world.sun; sun.castShadow = c.sun > 0;
+  if (c.sun && sun.shadow.mapSize.x !== c.sun) { sun.shadow.mapSize.set(c.sun, c.sun); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  ctx.world.setWaterQuality(c.water); ctx.world.nature.grass.visible = c.grass;
   ctx.world.setSnowMax(c.snow);
 }
 const q0 = isTouch ? 0 : 1; $('quality').value = q0; applyQuality(q0);
@@ -109,10 +113,11 @@ renderer.setAnimationLoop(() => {
   prints.update(t);
   const s = ctx.caravan.sounds(cp);
   ctx.audio.update(dt, t, {
-    snow: ctx.world.snow, inside: ctx.caravan.isInside(cp), lakeD: Math.max(0, Math.hypot(cp.x - LAKE.x, cp.z - LAKE.z) - LAKE.r),
-    fires: [{ d: cp.distanceTo(fireD.copy(ctx.world.fire.pos)), level: ctx.world.fire.level }, s.stove],
-    shower: s.shower, sink: s.sink, kettle: s.kettle, record: s.record,
+    snow: ctx.world.snow, inside: ctx.caravan.isInside(cp), lakeD: Math.max(0, (lakeE(cp.x, cp.z) - 1) * LAKE.b),
+    fires: [{ d: cp.distanceTo(fireD.copy(ctx.world.fire.pos)), level: ctx.world.fire.level }],
+    shower: s.shower, sink: s.sink, kettle: s.kettle, record: s.record, sizzle: s.sizzle,
   });
+  renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, camera);
   css.render(scene, camera);
 });

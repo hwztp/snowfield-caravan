@@ -22,7 +22,7 @@ export function createAudio() {
     const fl = filt(type, f, q), gg = g(); gg.gain.value = 0; s.connect(fl).connect(gg).connect(dest); s.start(); return { f: fl, g: gg };
   };
   const wind = bed('bandpass', 450, amb, 0.6), water = bed('lowpass', 420, amb), fire = bed('lowpass', 160, amb),
-    run = bed('highpass', 1200, sfxG, 0.5), boil = bed('lowpass', 280, sfxG);
+    run = bed('highpass', 1200, sfxG, 0.5), boil = bed('lowpass', 280, sfxG), sizzle = bed('bandpass', 4200, sfxG, 0.6);
   const set = (p, v) => p.setTargetAtTime(v, ac.currentTime, 0.25);
   const prox = (d, r) => d == null ? 0 : Math.max(0, 1 - d / r);
 
@@ -63,6 +63,7 @@ export function createAudio() {
     pour: () => burst(0.8, 'bandpass', 1500, 0.15, sfxG, 0.5),
     log: () => burst(0.25, 'lowpass', 350, 0.5),
     pick: () => burst(0.08, 'bandpass', 900, 0.15),
+    bite: () => { burst(0.12, 'lowpass', 900, 0.35); setTimeout(() => burst(0.1, 'lowpass', 700, 0.25), 220); },
     whistle: () => {
       const t = ac.currentTime, o = ac.createOscillator(), gg = g();
       o.frequency.setValueAtTime(1700, t); o.frequency.linearRampToValueAtTime(2000, t + 0.4);
@@ -79,16 +80,18 @@ export function createAudio() {
     step: kind => kind === 'snow' ? burst(0.18, 'bandpass', 1200 + Math.random() * 800, 0.25, sfxG, 0.9) : burst(0.1, 'lowpass', 240, 0.4),
     playRecord(i) { this.stopRecord(); cur = RECORDS[i]; beat = 0; nextT = ac.currentTime + 0.3; timer = setInterval(schedule, 50); },
     stopRecord() { clearInterval(timer); timer = null; },
-    // s: { snow, inside, lakeD, fires:[{d,level}], shower, sink, kettle, record } (거리 m, 꺼짐 = null)
+    // s: { snow, inside, lakeD, fires:[{d,level}], shower, sink, kettle, record, sizzle } (거리 m, 꺼짐 = null)
     update(dt, t, s) {
       set(wind.g.gain, (0.04 + 0.22 * s.snow) * (s.inside ? 0.3 : 1));
       wind.f.frequency.value = (s.inside ? 300 : 450) + 180 * Math.sin(t * 0.13) + 120 * Math.sin(t * 0.41);
-      set(water.g.gain, prox(s.lakeD, 16) * 0.3 * (s.inside ? 0.3 : 1));
+      set(water.g.gain, prox(s.lakeD, 90) * 0.3 * (s.inside ? 0.3 : 1));
       let f = 0; for (const x of s.fires) f += prox(x.d, 9) * x.level;
       set(fire.g.gain, Math.min(0.35, f * 0.3));
       if (Math.random() < f * 9 * dt) burst(0.01 + Math.random() * 0.03, 'highpass', 1800 + Math.random() * 3000, Math.min(0.5, 0.15 + f * 0.3), amb);
       set(run.g.gain, Math.max(prox(s.shower, 7), prox(s.sink, 5) * 0.6) * 0.25);
       set(boil.g.gain, prox(s.kettle, 6) * 0.3);
+      const sz = prox(s.sizzle, 6); set(sizzle.g.gain, sz * 0.12);
+      if (Math.random() < sz * 25 * dt) burst(0.004 + Math.random() * 0.01, 'highpass', 3000 + Math.random() * 3000, 0.12 * sz, sfxG); // 기름 튀는 소리
       set(rec.gain, s.record == null || !timer ? 0 : Math.max(0.12, prox(s.record, 14)));
     },
   };

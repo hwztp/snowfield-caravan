@@ -8,11 +8,11 @@ export function createInteract(ctx) {
   const promptEl = $('prompt'), holdEl = $('holding'), dropBtn = $('dropBtn');
   let current = null, lastText = null, lastHold = null;
   // 손에 든 물건은 레이어 1(카메라만 봄, 레이캐스트 제외)
-  const setLayer = (o, l) => o.traverse(c => c.layers.set(l));
-  const logMat = new THREE.MeshStandardMaterial({ color: 0x8a6a55, flatShading: true, roughness: 0.9 });
+  const setLayer = (o, l) => o.traverse(c => { c.layers.set(l); if (l !== 1) c.layers.enable(2); }); // 2 = 실내/모닥불 점광원 그림자
+  const logMat = new THREE.MeshStandardMaterial({ color: 0x8a6a55, roughness: 0.9 });
 
   const I = {
-    hand: null, occluders,
+    hand: null, occluders, setLayer,
     // label(): 표시 문구(없으면 null = 지나침), act(): 실행
     add(obj, label, act) { obj.userData.it = { label, act }; list.push(obj); },
     take() { const h = I.hand; I.hand = null; return h; },
