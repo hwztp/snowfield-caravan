@@ -2,6 +2,7 @@
 // 좌표: +X = 앞(견인봉), +Z = 문 있는 쪽, 원점 = 차축 아래 지면. 타이어 지름 D = 0.85m 기준으로 비율 유지.
 import * as THREE from 'three';
 import { mat, B, cyl, rod, ss } from './world.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pbr, worldUV, canvasTex } from './textures.js';
 import { RECORDS } from './audio.js';
 
@@ -238,7 +239,7 @@ export function buildCaravan(ctx) {
   B(bx0 + 0.01, bx1 - 0.01, FY + 0.48, FY + 0.52, bzA + 0.55, bzB - 0.01, fab(C.blue), G);
   const bm = (bx0 + bx1) / 2;
   B(bx0 + 0.08, bm - 0.03, FY + 0.48, FY + 0.6, bzA + 0.08, bzA + 0.4, fab(C.blanket), G); B(bm + 0.03, bx1 - 0.08, FY + 0.48, FY + 0.6, bzA + 0.08, bzA + 0.4, fab(C.blanket), G);
-  inter.add(mattress, () => '눕기', seat(bm, FY + 0.72, bzA + 0.5, Math.PI, 0.75));
+  inter.add(mattress, () => '눕기', seat(bm, FY + 0.72, bzA + 0.5, Math.PI, 0.62)); // 발치 위 천장 TV를 보는 각도
   col(bx0, bx1, bzA, bzB);
   // 책장 + 책
   B(-1.93, -1.75, FY + 1.2, FY + 1.225, -1.2, 0.2, woodD, G);
@@ -258,15 +259,16 @@ export function buildCaravan(ctx) {
   for (let i = 0; i < 3; i++) { const a = i * 2.094; rod(V(stx + Math.cos(a) * 0.1, FY + 0.43, stz + Math.sin(a) * 0.1), V(stx + Math.cos(a) * 0.15, FY, stz + Math.sin(a) * 0.15), 0.015, woodD, G); }
   col(stx - 0.17, stx + 0.17, stz - 0.17, stz + 0.17);
   const lampG = group(), lampMat = emis(C.cream, 0xffc27a);
-  cyl(0.06, 0.07, 0.03, 8, woodD, -1.8, FY + 0.765, 1.2, lampG); rod(V(-1.8, FY + 0.78, 1.2), V(-1.8, FY + 1.05, 1.2), 0.01, alu, lampG);
-  const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.12, 0.15, 8, 1, true), lampMat); shade.position.set(-1.8, FY + 1.1, 1.2); lampG.add(shade);
-  const lampL = shadowy(new THREE.PointLight(0xffc890, 0, 5, 2)); lampL.position.set(-1.8, FY + 1.05, 1.2); G.add(lampL);
+  const LX = -1.3, LZ = 1.27; // 노트북이 커져서 스탠드를 책상 앞쪽 모서리로 옮김
+  cyl(0.06, 0.07, 0.03, 16, woodD, LX, FY + 0.765, LZ, lampG); rod(V(LX, FY + 0.78, LZ), V(LX, FY + 1.05, LZ), 0.01, alu, lampG);
+  const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.12, 0.15, 16, 1, true), lampMat); shade.position.set(LX, FY + 1.1, LZ); lampG.add(shade);
+  const lampL = shadowy(new THREE.PointLight(0xffc890, 0, 5, 2)); lampL.position.set(LX, FY + 1.05, LZ); G.add(lampL);
   const lampS = tween(v => { lampL.intensity = 4 * v; lampMat.emissiveIntensity = 0.9 * v; }, 1);
   inter.add(lampG, () => lampS.t ? '스탠드 끄기' : '스탠드 켜기', () => { flip(lampS); sfx('click'); });
   const lapG = group(), lapM = imat(0xc9ccd0, { metalness: 0.3, roughness: 0.5 });
-  B(-1.665, -1.435, FY + 0.75, FY + 0.768, 0.88, 1.2, lapM, lapG);
-  const lid = new THREE.Group(); lid.position.set(-1.665, FY + 0.768, 1.04); lid.rotation.z = 0.25; lapG.add(lid);
-  B(-0.012, 0, 0, 0.215, -0.16, 0.16, lapM, lid);
+  B(-1.72, -1.375, FY + 0.75, FY + 0.777, 0.76, 1.24, lapM, lapG); // 노트북 1.5배(본체 34.5 x 48cm)
+  const lid = new THREE.Group(); lid.position.set(-1.72, FY + 0.777, 1.0); lid.rotation.z = 0.25; lapG.add(lid);
+  B(-0.018, 0, 0, 0.3225, -0.24, 0.24, lapM, lid);
   inter.add(lapG, () => ctx.laptop && !inter.hand ? '노트북 사용' : null, () => ctx.laptop.open());
 
   // 샤워부스
@@ -466,6 +468,86 @@ export function buildCaravan(ctx) {
     if (!h) { pan.on = !pan.on; sfx('click'); }
   });
 
+  // ================= 침실 천장 TV (노트북 화면과 동기화, 화면 영상은 laptop.js가 붙임) =================
+  const tv = (() => {
+    const g = group(), w = 0.8, h = 0.45, cx = (bx0 + bx1) / 2, cz = 0.25, cy = 2.45;
+    const eye = V(bm, FY + 0.72, bzA + 0.5), q = new THREE.Object3D(); q.position.set(cx, cy, cz); q.lookAt(eye); // 화면 정면(+z)이 누운 눈을 향하게
+    g.position.copy(q.position); g.quaternion.copy(q.quaternion);
+    const blk = imat(0x111214, { roughness: 0.35, metalness: 0.2 });
+    B(-w / 2 - 0.015, w / 2 + 0.015, -h / 2 - 0.015, h / 2 + 0.015, -0.035, -0.002, blk, g);
+    rod(V(cx, cy + 0.1, cz - 0.05), V(cx, 2.9, cz - 0.05), 0.015, alu, G); // 천장 거치대
+    return { group: g, center: V(0, 0, 0), w, h };
+  })();
+
+  // ================= 벽걸이 선반(예전 난로 자리) + 폴라로이드 카메라 + 사진 =================
+  const shY = FY + 1.15, sz0 = 1.13, sz1 = HW - T, sx0 = -0.03, sx1 = 0.41;
+  B(sx0, sx1, shY - 0.025, shY, sz0, sz1, wood, G);
+  for (const x of [sx0 + 0.05, sx1 - 0.05]) { B(x - 0.012, x + 0.012, shY - 0.16, shY - 0.025, sz1 - 0.02, sz1, woodD, G); rod(V(x, shY - 0.15, sz1 - 0.01), V(x, shY - 0.03, sz0 + 0.04), 0.008, woodD, G); }
+  const camG = group(); camG.position.set(0.12, shY, 1.24);
+  const camBody = imat(0xebe5d8, { roughness: 0.45 }), camBlack = imat(0x1a1a1c, { roughness: 0.3 });
+  B(-0.06, 0.06, 0, 0.1, -0.055, 0.065, camBody, camG); B(-0.06, 0.06, 0.012, 0.03, -0.057, -0.054, camBlack, camG); // 사진 나오는 틈
+  [0xe5523f, 0xf1a23a, 0xf4d94a, 0x5fb36a, 0x4a8fd1].forEach((c, i) => B(-0.004 + i * 0.008 - 0.016, 0.004 + i * 0.008 - 0.016, 0.034, 0.1, -0.057, -0.054, imat(c, { roughness: 0.4 }), camG));
+  const lens = cyl(0.03, 0.032, 0.03, 32, camBlack, -0.018, 0.058, -0.068, camG); lens.rotation.x = Math.PI / 2;
+  const lensGlass = new THREE.Mesh(new THREE.CircleGeometry(0.02, 32), new THREE.MeshPhysicalMaterial({ color: 0x223344, roughness: 0.05, metalness: 0.2, clearcoat: 1, envMapIntensity: ENV_IN }));
+  lensGlass.position.set(-0.018, 0.058, -0.0835); lensGlass.rotation.y = Math.PI; camG.add(lensGlass);
+  const flashMat = emis(0xf4f4f0, 0xffffff); B(0.02, 0.055, 0.075, 0.095, -0.058, -0.055, flashMat, camG);
+  B(0.03, 0.05, 0.058, 0.07, -0.058, -0.055, camBlack, camG); // 뷰파인더
+  cyl(0.008, 0.008, 0.01, 12, imat(0xd8402f), 0.04, 0.03, -0.06, camG).rotation.x = Math.PI / 2; // 셔터 버튼
+  const camItem = { type: 'camera', name: '폴라로이드 카메라', mesh: camG, home: homeOf(camG), handQuat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12, 0.25, 0)) };
+  camItem.useLabel = () => '사진 찍기';
+  inter.add(camG, () => inter.hand ? null : '폴라로이드 카메라 들기', () => inter.pick(camItem));
+
+  const shotCam = new THREE.PerspectiveCamera(), flashEl = document.createElement('div');
+  flashEl.style.cssText = 'position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .5s;z-index:50';
+  document.body.appendChild(flashEl);
+  const photoPaper = imat(0xf7f5ef, { roughness: 0.85 }), photoGeo = new THREE.BoxGeometry(0.088, 0.107, 0.0012), imgGeo = new THREE.PlaneGeometry(0.079, 0.079);
+  const developing = [];
+  let shelfN = 0;
+  camItem.use = () => {
+    // 지금 보이는 장면(손에 든 물건 레이어 1 제외)을 화면 캔버스에 그린 직후 같은 작업 안에서 정사각형으로 복사
+    const r = ctx.renderer, c = document.createElement('canvas'); c.width = c.height = 512;
+    shotCam.copy(ctx.camera, false); shotCam.layers.set(0); shotCam.updateMatrixWorld();
+    r.render(ctx.scene, shotCam);
+    const g2 = c.getContext('2d'), Wd = r.domElement.width, Hd = r.domElement.height, sq = Math.min(Wd, Hd);
+    g2.fillStyle = '#000'; g2.fillRect(0, 0, 512, 512);
+    g2.drawImage(r.domElement, (Wd - sq) / 2, (Hd - sq) / 2, sq, sq, 0, 0, 512, 512);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    const pg = new THREE.Group(), img = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.3, color: 0x14120f, envMapIntensity: ENV_IN });
+    const paper = new THREE.Mesh(photoGeo, photoPaper); paper.castShadow = true; pg.add(paper);
+    const pic = new THREE.Mesh(imgGeo, img); pic.position.set(0, 0.0095, 0.0007); pg.add(pic);
+    const photo = { type: 'photo', name: '폴라로이드 사진', mesh: pg, handQuat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -0.3, 0.1)) };
+    photo.onDrop = h => { // 내려놓으면 선반 위에 눕혀 둔다(사진은 사라지지 않음)
+      const k = shelfN++ % 6;
+      inter.place(h, spot(G, V(sx0 + 0.08 + k * 0.05, shY + 0.001 + k * 0.0013, 1.2 - (k % 2) * 0.03), new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, (k - 2.5) * 0.15))));
+    };
+    photo.stickTo = ray => {
+      for (const hit of ray.intersectObject(G, true)) {
+        const o = hit.object;
+        if (!o.isMesh || o.material.visible === false || !hit.face || o === pic || o === paper) continue;
+        const p = hit.point;
+        if (!(p.x > XR + 0.03 && p.x < XF - 0.03 && p.z > -HW + 0.03 && p.z < HW - 0.03 && p.y > FY - 0.05 && p.y < YT)) return null; // 실내만
+        return { label: '사진 붙이기', act: () => stick(photo, hit) };
+      }
+      return null;
+    };
+    inter.add(pg, () => inter.hand ? null : '사진 집기', () => inter.pick(photo));
+    inter.take(); inter.place(camItem, camItem.home); inter.pick(photo); // 카메라는 선반으로, 손에는 막 나온 사진
+    developing.push({ m: img, t: 0 });
+    flashMat.emissiveIntensity = 6; flashEl.style.transition = 'none'; flashEl.style.opacity = 0.85;
+    requestAnimationFrame(() => { flashEl.style.transition = 'opacity .5s'; flashEl.style.opacity = 0; });
+    sfx('shutter');
+  };
+  function stick(photo, hit) {
+    inter.take(); const m = photo.mesh, o = hit.object;
+    const n = hit.face.normal.clone().transformDirection(o.matrixWorld);
+    const f0 = new THREE.Vector3(); ctx.camera.getWorldDirection(f0); if (n.dot(f0) > 0) n.negate(); // 면 방향과 상관없이 보는 쪽으로
+    m.removeFromParent(); m.position.copy(hit.point).addScaledVector(n, 0.0015);
+    if (Math.abs(n.y) > 0.9) { const f = new THREE.Vector3(); ctx.camera.getWorldDirection(f); m.up.set(f.x, 0, f.z).normalize(); } // 천장/바닥이면 보는 방향을 위로
+    m.lookAt(m.position.clone().add(n)); m.up.set(0, 1, 0);
+    m.rotateZ((Math.random() - 0.5) * 0.12); // 살짝 삐뚤게
+    o.attach(m); inter.setLayer(m, 0); sfx('pick'); // 붙은 물체(찬장 문 등)와 함께 움직임
+  }
+
   // 앞쪽 좌석 + 테이블 + 수납 서랍
   const [qx0, qx1] = L.bench;
   B(qx0, qx1, FY, FY + 0.4, -HW + T, HW - T, wood, G);
@@ -521,16 +603,38 @@ export function buildCaravan(ctx) {
   const pendS = tween(v => { pendL.intensity = 7 * v; pendMat.emissiveIntensity = v; }, 1);
   inter.add(pendG, () => pendS.t ? '조명 끄기' : '조명 켜기', () => { flip(pendS); sfx('click'); });
 
+  // 고정된 직속 메시(움직이지 않고, 상호작용·가림막이 아니며, 불투명)를 재질별로 하나로 합쳐 그리기 호출을 줄인다
+  const buckets = new Map();
+  for (const o of [...G.children]) {
+    if (!o.isMesh || o.userData.it || inter.occluders.includes(o) || !o.visible || o.material.transparent || o.material.visible === false || Array.isArray(o.material)) continue;
+    const k = [o.material.uuid, o.castShadow, o.receiveShadow, Object.keys(o.geometry.attributes).sort().join()].join('|');
+    if (!buckets.has(k)) buckets.set(k, []);
+    buckets.get(k).push(o);
+  }
+  for (const list of buckets.values()) {
+    if (list.length < 2) continue;
+    const geos = list.map(o => { o.updateMatrix(); const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); return g.applyMatrix4(o.matrix); });
+    const merged = mergeGeometries(geos); if (!merged) continue;
+    const m = new THREE.Mesh(merged, list[0].material); m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow;
+    list.forEach(o => o.removeFromParent()); G.add(m);
+  }
   G.traverse(o => o.layers.enable(2)); // 실내 점광원 그림자 캐스터
+  world.reflectHide.push(G); // 카라반은 호수 반사에 비칠 수 없는 위치
   const P_PAN = V(1.02, top, -0.93), P_SHOWER = V(0.34, 1.8, -0.95), P_SINK = V(1.55, top, -1.05), P_KETTLE = V(1.02, top, -1.18), P_REC = V(1.83, FY + 0.75, 1.15);
   return {
-    laptop: { lid, center: V(0.002, 0.1075, 0), w: 0.3, h: 0.19, seat: { eye: V(-0.95, FY + 1.18, 1.04), yaw: Math.PI / 2, pitch: -0.35 } },
+    laptop: { lid, center: V(0.003, 0.161, 0), w: 0.45, h: 0.285, seat: { eye: V(-0.95, FY + 1.18, 1.0), yaw: Math.PI / 2, pitch: -0.3 } },
+    tv,
     isInside: p => p.x > XR && p.x < XF && p.z > -HW && p.z < HW,
     sounds: p => ({
       sizzle: pan.on && pan.items.length ? p.distanceTo(P_PAN) : null, shower: showerOn ? p.distanceTo(P_SHOWER) : null,
       sink: sinkOn ? p.distanceTo(P_SINK) : null, kettle: kettle.state === 'heat' ? p.distanceTo(P_KETTLE) : null, record: playing ? p.distanceTo(P_REC) : null,
     }),
     update(dt, t) {
+      for (let i = developing.length - 1; i >= 0; i--) { // 폴라로이드 현상: 약 8초에 걸쳐 어둠 속에서 떠오름
+        const d = developing[i]; d.t += dt / 8; const k = Math.min(1, d.t) ** 1.5;
+        d.m.color.setRGB(0.08 + 0.92 * k, 0.07 + 0.93 * k, 0.06 + 0.94 * k); if (d.t >= 1) developing.splice(i, 1);
+      }
+      if (flashMat.emissiveIntensity > 0) flashMat.emissiveIntensity = Math.max(0, flashMat.emissiveIntensity - dt * 30);
       const a = 1 - Math.exp(-dt * 6);
       for (const s of tw) if (Math.abs(s.t - s.v) > 1e-4) { s.v += (s.t - s.v) * a; s.fn(s.v); }
       if (kettle.state === 'heat' && (kettle.t -= dt) <= 0) { kettle.state = 'boiled'; kettle.t = 90; sfx('whistle'); }

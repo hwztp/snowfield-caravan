@@ -29,7 +29,7 @@ export function createInteract(ctx) {
       setLayer(item.mesh, 0);
       if (spot.slot) { spot.item = item; item.spot = spot; }
     },
-    drop() { const h = I.take(); if (h) h.onDrop ? h.onDrop(h) : I.place(h, h.home); },
+    drop() { ctx.shadowDirty?.(); const h = I.take(); if (h) h.onDrop ? h.onDrop(h) : I.place(h, h.home); },
     makeLog() {
       return { type: 'log', name: '장작', mesh: new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.4, 6), logMat),
         handQuat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, Math.PI / 2)), onDrop: h => h.mesh.removeFromParent() };
@@ -44,6 +44,7 @@ export function createInteract(ctx) {
           const l = o.userData.it.label();
           if (l) { current = o.userData.it; text = l; break; }
         }
+        if (!current && I.hand?.stickTo) { const s = I.hand.stickTo(ray); if (s) { current = s; text = s.label; } } // 사진 등 표면에 붙이기
         if (!current) text = I.hand?.useLabel?.() || (ctx.player.seated ? '일어나기' : '');
       }
       if (text !== lastText) {
@@ -57,6 +58,7 @@ export function createInteract(ctx) {
     },
     press() {
       if (ctx.state.mode !== 'play') return;
+      ctx.shadowDirty?.(); // 상호작용 후 1.2초 동안 저장된 그림자를 다시 그림(문·물건 움직임 반영)
       if (current) return current.act();
       if (I.hand?.useLabel?.()) return I.hand.use();
       if (ctx.player.seated) ctx.player.stand();

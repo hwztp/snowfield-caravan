@@ -63,6 +63,10 @@ export function createAudio() {
     pour: () => burst(0.8, 'bandpass', 1500, 0.15, sfxG, 0.5),
     log: () => burst(0.25, 'lowpass', 350, 0.5),
     pick: () => burst(0.08, 'bandpass', 900, 0.15),
+    shutter: () => { // 찰칵 + 사진 배출 모터
+      burst(0.05, 'highpass', 2500, 0.4); setTimeout(() => burst(0.04, 'bandpass', 1800, 0.3), 70);
+      const t = ac.currentTime + 0.25; tone(180, t, 0.9, 'sawtooth', 0.02, sfxG, 0.05); tone(270, t, 0.9, 'square', 0.008, sfxG, 0.05);
+    },
     bite: () => { burst(0.12, 'lowpass', 900, 0.35); setTimeout(() => burst(0.1, 'lowpass', 700, 0.25), 220); },
     whistle: () => {
       const t = ac.currentTime, o = ac.createOscillator(), gg = g();

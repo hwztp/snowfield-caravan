@@ -81,6 +81,7 @@ function applyQuality(q) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, c.pr));
   const sun = ctx.world.sun; sun.castShadow = c.sun > 0;
   if (c.sun && sun.shadow.mapSize.x !== c.sun) { sun.shadow.mapSize.set(c.sun, c.sun); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  sun.shadow.needsUpdate = true;
   ctx.world.setWaterQuality(c.water); ctx.world.nature.grass.visible = c.grass;
   ctx.world.setSnowMax(c.snow);
 }
@@ -103,6 +104,10 @@ ctx.player.onStep = (p, yaw, side) => {
 function resize() { renderer.setSize(innerWidth, innerHeight); css.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
 
+// 그림자 저장: 점광원·스포트라이트는 처음 한 번 + 상호작용 직후에만 다시 그린다
+const cachedLights = [];
+scene.traverse(o => { if (o.isLight && o.castShadow && o !== ctx.world.sun) { o.shadow.autoUpdate = false; o.shadow.needsUpdate = true; cachedLights.push(o); } });
+let shadowDirty = 0.5; ctx.shadowDirty = (s = 1.2) => (shadowDirty = Math.max(shadowDirty, s));
 const fireD = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime, cp = camera.position;
@@ -117,7 +122,8 @@ renderer.setAnimationLoop(() => {
     fires: [{ d: cp.distanceTo(fireD.copy(ctx.world.fire.pos)), level: ctx.world.fire.level }],
     shower: s.shower, sink: s.sink, kettle: s.kettle, record: s.record, sizzle: s.sizzle,
   });
-  renderer.shadowMap.needsUpdate = true;
+  if (shadowDirty > 0) { shadowDirty -= dt; cachedLights.forEach(l => (l.shadow.needsUpdate = true)); ctx.world.sun.shadow.needsUpdate = true; }
+  renderer.shadowMap.needsUpdate = true; // 실제로는 needsUpdate가 켜진 조명만 다시 그린다(조명별 autoUpdate=false)
   renderer.render(scene, camera);
   css.render(scene, camera);
 });

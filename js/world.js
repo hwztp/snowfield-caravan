@@ -143,10 +143,12 @@ export function createWorld(ctx) {
   sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
   Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 500 });
   sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.04;
+  sun.shadow.autoUpdate = false; let shTod = -1;
   scene.add(sun, sun.target); W.sun = sun;
 
   // ---- 지형 ----
   W.terrain = buildTerrain(ctx.isTouch ? 256 : 512, 12000); scene.add(W.terrain);
+  W.terrain.matrixAutoUpdate = false; // 고정 물체: 행렬 재계산 제외
 
   // ---- 하늘(Preetham) + 환경맵 ----
   const sky = new Sky(); sky.scale.setScalar(20000); sky.renderOrder = -1; scene.add(sky);
@@ -207,6 +209,13 @@ export function createWorld(ctx) {
   water.material.uniforms.ambK = { value: 1 }; // Water.js의 고정 회색(0.1)이 밤에 수면을 밝게 띄워서 시간대에 따라 줄인다
   water.material.fragmentShader = 'uniform float ambK;\n' + water.material.fragmentShader.replace('vec3( 0.1 )', 'vec3( 0.1 * ambK )');
   water.rotation.x = -Math.PI / 2; water.position.set(LAKE.x, WATER, LAKE.z); water.material.uniforms.size.value = 2.5; scene.add(water);
+  // 반사 화면에서는 호수에 비칠 수 없는 근경(카라반·모닥불·풀·눈송이 등)을 빼서 다시 그리는 양을 줄인다
+  W.reflectHide = [];
+  const wBefore = water.onBeforeRender;
+  water.onBeforeRender = (...a) => {
+    const h = W.reflectHide.filter(o => o.visible); h.forEach(o => (o.visible = false));
+    wBefore.apply(water, a); h.forEach(o => (o.visible = true));
+  };
   const waterLow = new THREE.Mesh(wGeo, new THREE.MeshStandardMaterial({ color: 0x0d2a33, roughness: 0.06, metalness: 0, normalMap: wn, normalScale: new THREE.Vector2(0.15, 0.15) }));
   waterLow.rotation.x = -Math.PI / 2; waterLow.position.copy(water.position); waterLow.visible = false; scene.add(waterLow);
   W.setWaterQuality = hi => { water.visible = hi; waterLow.visible = !hi; };
@@ -231,6 +240,7 @@ export function createWorld(ctx) {
 
   // ---- 자연물(나무, 풀, 바위, 덤불) ----
   W.nature = createNature(ctx, W);
+  W.reflectHide.push(snowPts, ...W.nature.reflectHide);
 
   // ---- 모닥불: 돌, 장작, 불꽃/연기/불티 입자, 그림자 있는 불빛 ----
   const fireG = new THREE.Group(); fireG.position.set(FIRE.x, terrainH(FIRE.x, FIRE.z), FIRE.z); scene.add(fireG);
@@ -270,9 +280,10 @@ export function createWorld(ctx) {
   const dl = new THREE.Vector2(LAKE.x - FIRE.x, LAKE.z - FIRE.z).normalize(), pr = new THREE.Vector2(-dl.y, dl.x);
   const cyaw = Math.atan2(-dl.x, -dl.y); // 의자가 불 너머 호수를 바라보게
   const chairWood = pbr('oak_veneer_01', { color: 0xc9a27e }, 0.5), chairCloth = pbr('rough_linen', { color: 0xb5654e }, 0.4);
+  const chairs = [];
   for (const o of [-0.8, 0.8]) {
     const x = FIRE.x - dl.x * 1.5 + pr.x * o, z = FIRE.z - dl.y * 1.5 + pr.y * o, y = terrainH(x, z);
-    const c = chair(chairWood, chairCloth); c.position.set(x, y, z); c.rotation.y = cyaw; scene.add(c);
+    const c = chair(chairWood, chairCloth); c.position.set(x, y, z); c.rotation.y = cyaw; scene.add(c); chairs.push(c);
     inter.add(c, () => '앉기', () => ctx.player.sit(V(x + dl.x * 0.05, y + 1.05, z + dl.y * 0.05), cyaw, -0.12));
     W.colliders.push({ x0: x - 0.35, x1: x + 0.35, z0: z - 0.35, z1: z + 0.35 });
   }
@@ -285,6 +296,7 @@ export function createWorld(ctx) {
   inter.add(pile, () => inter.hand ? null : '장작 집기', () => inter.pick(inter.makeLog()));
   W.colliders.push({ x0: lpx - 0.4, x1: lpx + 0.4, z0: lpz - 0.4, z1: lpz + 0.4 });
   [fireG, pile].forEach(g => g.traverse(o => o.layers.enable(2))); // 점광원 그림자에 포함
+  W.reflectHide.push(fireG, pile, ...chairs);
 
   // ---- 시간대 적용 ----
   const cur = { sun: V(0, 1, 0), light: V(0, 1, 0), lc: new THREE.Color(), fog: new THREE.Color() };
@@ -310,10 +322,10 @@ export function createWorld(ctx) {
     scene.fog.density = 0.00006 + 0.0012 * W.snow * W.snow;
     const cp = camera.position;
     sky.position.copy(cp); skyG.position.copy(cp);
-    // 그림자 카메라를 플레이어 주변으로(텍셀 단위로 맞춰 흔들림 방지)
-    const step = 90 / sun.shadow.mapSize.x;
-    sun.target.position.set(Math.round(cp.x / step) * step, 0, Math.round(cp.z / step) * step);
-    sun.position.copy(sun.target.position).addScaledVector(cur.light, 200);
+    // 햇빛 그림자는 저장해 두고, 플레이어가 중심에서 12m 벗어나거나 해가 움직였을 때만 다시 그린다
+    const moved = Math.hypot(cp.x - sun.target.position.x, cp.z - sun.target.position.z) > 12;
+    if (moved) sun.target.position.set(Math.round(cp.x), 0, Math.round(cp.z));
+    if (moved || Math.abs(W.tod - shTod) > 0.002) { shTod = W.tod; sun.position.copy(sun.target.position).addScaledVector(cur.light, 200); sun.shadow.needsUpdate = true; }
     nightVeil.material.opacity = 0.92 * W.night;
     starMat.opacity = W.night * (1 - 0.8 * W.snow);
     moon.material.opacity = W.night * (1 - 0.7 * W.snow);

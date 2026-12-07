@@ -146,6 +146,13 @@ function instanced(geo, m, list, toMatrix, shadow) {
   list.forEach((p, i) => { im.setMatrixAt(i, toMatrix(p, M)); });
   im.castShadow = !!shadow; im.receiveShadow = true; im.computeBoundingSphere(); return im;
 }
+// 격자 칸(cell m)마다 따로 인스턴싱: 칸별 경계구로 시야/그림자 절두체 밖 칸은 통째로 건너뛴다
+function chunked(geo, m, list, toMatrix, shadow, cell) {
+  const cells = new Map(), g = new THREE.Group();
+  for (const p of list) { const k = Math.floor(p.x / cell) + ',' + Math.floor(p.z / cell); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(p); }
+  for (const l of cells.values()) g.add(instanced(geo, m, l, toMatrix, shadow));
+  return g;
+}
 const TRS = (M, x, y, z, ry, sx, sy, sz) => M.compose(V(x, y, z), new THREE.Quaternion().setFromAxisAngle(UP, ry), V(sx, sy ?? sx, sz ?? sx));
 
 export function createNature(ctx, W) {
@@ -163,9 +170,11 @@ export function createNature(ctx, W) {
   const nearT = scatter(low ? 450 : 1000, 28, 380, 101, (x, z, r) => dry(x, z) && clear(x, z) && view(x, z) && (forest(x, z, 0.47) || r() < 0.12));
   const midT = scatter(low ? 2500 : 6000, 380, 2800, 202, (x, z) => dry(x, z) && forest(x, z, 0.5) && slope(x, z) < 0.6);
   const placeTree = (p, M) => { const s = 0.65 + p.s * 0.75; return TRS(M, p.x, p.y - 0.15, p.z, p.a, s, s * (0.9 + p.s * 0.25), s); };
-  const nearGeo = spruceGeo(16, 8, 13, 3.2, true, 7), midGeo = spruceGeo(7, 5, 13, 3.2, true, 8);
-  G.add(instanced(nearGeo, leafMat, nearT, placeTree, true), instanced(trunkGeo(13, 0.28), barkMat, nearT, placeTree, true));
-  G.add(instanced(midGeo, leafMat, midT, placeTree, false), instanced(trunkGeo(13, 0.28), barkMat, midT, placeTree, false));
+  const nearGeo = spruceGeo(16, 8, 13, 3.2, true, 7), midGeo = spruceGeo(7, 5, 13, 3.2, true, 8), lowGeo = spruceGeo(4, 4, 13, 3.2, false, 9);
+  const trunk = trunkGeo(13, 0.28), midA = midT.filter(p => Math.hypot(p.x, p.z) < 1200), midB = midT.filter(p => Math.hypot(p.x, p.z) >= 1200);
+  G.add(chunked(nearGeo, leafMat, nearT, placeTree, true, 120), chunked(trunk, barkMat, nearT, placeTree, true, 120));
+  G.add(chunked(midGeo, leafMat, midA, placeTree, false, 400), chunked(trunk, barkMat, midA, placeTree, false, 400));
+  G.add(chunked(lowGeo, leafMat, midB, placeTree, false, 900)); // 1.2km 밖: 안개 속이라 단수 줄인 나무, 줄기 생략
   nearT.forEach(p => { const k = 0.3 * (0.65 + p.s * 0.75); W.colliders.push({ x0: p.x - k, x1: p.x + k, z0: p.z - k, z1: p.z + k }); });
 
   // 먼 산자락의 숲(단순 원뿔, 나무 높이 경계선 아래)
@@ -180,7 +189,7 @@ export function createNature(ctx, W) {
   const birchMat = new THREE.MeshStandardMaterial({ map: birchTex(), roughness: 0.85 });
   const birT = scatter(low ? 60 : 160, 18, 320, 404, (x, z, r) => dry(x, z) && clear(x, z) && view(x, z) && (!forest(x, z, 0.47) || r() < 0.3));
   const placeBirch = (p, M) => { const s = 0.7 + p.s * 0.6; return TRS(M, p.x, p.y - 0.1, p.z, p.a, s); };
-  G.add(instanced(birchGeo(), birchMat, birT, placeBirch, true));
+  G.add(chunked(birchGeo(), birchMat, birT, placeBirch, true, 120));
   birT.forEach(p => { const k = 0.17 * (0.7 + p.s * 0.6); W.colliders.push({ x0: p.x - k, x1: p.x + k, z0: p.z - k, z1: p.z + k }); });
 
   // ---- 눈 위로 솟은 마른 풀 (바람에 흔들림) ----
@@ -201,14 +210,14 @@ export function createNature(ctx, W) {
       transformed.z += sin(wTime * 1.1 + ip.z * 0.3) * 0.03 * hh * hh;`);
   };
   const grT = scatter(low ? 4000 : 11000, 4, 160, 505, (x, z, r) => dry(x, z) && clear(x, z) && fbm(x * 0.05, z * 0.05 + 3, 2) > 0.42 + r() * 0.1);
-  const grass = instanced(tuft, grassMat, grT, (p, M) => TRS(M, p.x, p.y - 0.12, p.z, p.a, 0.6 + p.s * 0.9), false);
-  grass.receiveShadow = true; G.add(grass);
+  const grass = chunked(tuft, grassMat, grT, (p, M) => TRS(M, p.x, p.y - 0.12, p.z, p.a, 0.6 + p.s * 0.9), false, 40); G.add(grass);
 
   // ---- 눈 둔덕 ----
   const snowMat = pbr('snow_02', { color: 0xf2f5f8, roughness: 0.9 }, 2.5);
   const moundG = worldUV(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), 2.5);
+  const mounds = new THREE.Group(); G.add(mounds);
   const moT = scatter(low ? 120 : 280, 10, 380, 606, (x, z) => dry(x, z) && clear(x, z));
-  G.add(instanced(moundG, snowMat, moT, (p, M) => TRS(M, p.x, p.y - 0.25, p.z, p.a, 1.5 + p.s * 3, 0.35 + p.s * 0.5, 1.2 + p.s * 2.4), false));
+  mounds.add(instanced(moundG, snowMat, moT, (p, M) => TRS(M, p.x, p.y - 0.25, p.z, p.a, 1.5 + p.s * 3, 0.35 + p.s * 0.5, 1.2 + p.s * 2.4), false));
 
   // ---- 바위 (윗면은 눈) ----
   const rockMat = snowRockMat(1);
@@ -220,6 +229,7 @@ export function createNature(ctx, W) {
   roT.forEach(p => { const s = 0.3 + p.s ** 2 * 2.2; if (s > 0.5) W.colliders.push({ x0: p.x - s, x1: p.x + s, z0: p.z - s, z1: p.z + s }); });
 
   // ---- 쓰러진 통나무 ----
+  const logs = new THREE.Group(); G.add(logs);
   const logBark = pbr('pine_bark', { color: 0x7d6e60 }, 0.8);
   scatter(low ? 14 : 30, 15, 300, 808, (x, z) => dry(x, z) && clear(x, z) && view(x, z)).forEach(p => {
     const len = 3 + p.s * 4, rad = 0.18 + p.s * 0.15, g = new THREE.Group();
@@ -228,13 +238,14 @@ export function createNature(ctx, W) {
     const l = new THREE.Mesh(lg, logBark); l.rotation.z = Math.PI / 2; l.castShadow = l.receiveShadow = true; g.add(l);
     const cap = new THREE.Mesh(worldUV(new THREE.CylinderGeometry(rad * 0.9, rad * 1.05, len * 0.9, 14, 1, false, 0, Math.PI), 2.5), snowMat);
     cap.rotation.z = Math.PI / 2; cap.scale.set(0.5, 1, 1); cap.position.y = rad * 0.6; // +x 반원통 → 회전 후 위쪽, 납작하게 cap.receiveShadow = true; g.add(cap);
-    g.position.set(p.x, p.y + rad * 0.6, p.z); g.rotation.y = p.a; G.add(g);
+    g.position.set(p.x, p.y + rad * 0.6, p.z); g.rotation.y = p.a; logs.add(g);
     const c = Math.cos(p.a) * len / 2, s = Math.sin(p.a) * len / 2;
     W.colliders.push({ x0: p.x - Math.abs(c) - rad, x1: p.x + Math.abs(c) + rad, z0: p.z - Math.abs(s) - rad, z1: p.z + Math.abs(s) + rad });
   });
 
+  G.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; }); // 전부 고정 물체
   return {
-    grass,
+    grass, reflectHide: [grass, mounds, logs],
     update(dt, t) { windU.value = t; },
   };
 }
