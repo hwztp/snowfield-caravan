@@ -1,9 +1,11 @@
 // 멀티플레이: 서버 없이 WebRTC P2P(Trystero, 공개 nostr 릴레이로 연결 중개). 같은 주소를 연 사람끼리 자동 입장.
-// 아바타: three.js 예제 RobotExpressive(CC0, Tomás Laulhé) — Idle/Walking/Running/Sitting/Wave 애니메이션 포함.
+// 아바타: KayKit Adventurers의 후드 쓴 여행자(CC0, Kay Lousberg) — 걷기/달리기/앉기/환호 애니메이션 포함.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
+const WEAPONS = ['Knife_Offhand', '1H_Crossbow', '2H_Crossbow', 'Knife', 'Throwable'];
+const CLIPS = { Idle: 'Unarmed_Idle', Walking: 'Walking_A', Running: 'Running_A', Sitting: 'Sit_Chair_Idle', Wave: 'Cheer' };
 const HEIGHT = 1.7, EYE = 1.55, SIT_EYE = 1.05, SEND_HZ = 10;
 const room = new URLSearchParams(location.search).get('room') || 'main'; // ?room=이름 으로 따로 놀기
 
@@ -11,8 +13,9 @@ export async function createMultiplayer(ctx, onCount) {
   const { scene, camera } = ctx;
   const [{ joinRoom }, gltf] = await Promise.all([
     import('https://cdn.jsdelivr.net/npm/trystero@0.27.0/+esm'),
-    new GLTFLoader().loadAsync('assets/models/RobotExpressive.glb'),
+    new GLTFLoader().loadAsync('assets/models/Traveler.glb'),
   ]);
+  WEAPONS.forEach(n => gltf.scene.getObjectByName(n)?.removeFromParent()); // 무기 소품 제거(높이 계산 전에)
   const box = new THREE.Box3().setFromObject(gltf.scene), scale = HEIGHT / (box.max.y - box.min.y);
 
   // identity:'none' → 같은 브라우저의 탭 두 개도 서로 다른 플레이어로 취급
@@ -25,16 +28,16 @@ export async function createMultiplayer(ctx, onCount) {
     const root = SkeletonUtils.clone(gltf.scene);
     root.scale.setScalar(scale);
     let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-    const tint = new THREE.Color().setHSL((h % 360) / 360, 0.55, 0.55);
+    const mat = gltf.scene.getObjectByName('Rogue_Body').material.clone(); // 플레이어마다 옷 색을 살짝 다르게
+    mat.color.setHSL((h % 360) / 360, 0.5, 0.82);
     root.traverse(o => {
       if (!o.isMesh) return;
       o.frustumCulled = false; // 스킨 메시 경계상자가 애니메이션을 못 따라가 깜빡이는 것 방지
-      if (o.material.name === 'Main') { o.material = o.material.clone(); o.material.color.copy(tint); }
+      o.material = mat;
     });
     const mixer = new THREE.AnimationMixer(root), acts = {};
-    for (const clip of gltf.animations) acts[clip.name] = mixer.clipAction(clip);
+    for (const [k, clip] of Object.entries(CLIPS)) acts[k] = mixer.clipAction(gltf.animations.find(a => a.name === clip));
     acts.Wave.setLoop(THREE.LoopOnce, 1); acts.Wave.clampWhenFinished = false;
-    acts.Sitting.setLoop(THREE.LoopOnce, 1); acts.Sitting.clampWhenFinished = true;
     const p = { root, mixer, acts, cur: null, tgt: new THREE.Vector3(), yaw: 0, sit: 0, prev: new THREE.Vector3(), spd: 0, first: true };
     mixer.addEventListener('finished', e => { if (e.action === acts.Wave) play(p, p.base, 0.3); });
     scene.add(root); peers.set(id, p);
