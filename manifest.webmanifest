@@ -1,0 +1,8 @@
+{
+  "name": "설원의 카라반",
+  "short_name": "카라반",
+  "start_url": "./",
+  "display": "fullscreen",
+  "background_color": "#dfe9f1",
+  "theme_color": "#dfe9f1"
+}

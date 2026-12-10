@@ -59,10 +59,21 @@ renderer.domElement.addEventListener('click', () => { if (state.mode === 'play' 
 $('resume').onclick = () => ctx.ui.closePanel('menu');
 $('menuBtn').onclick = openMenu;
 
+// 모바일 전체화면: 브라우저가 풀어버려도(패널·회전·뒤로가기) 다음 탭에서 다시 요청. 아이폰 사파리는 API가 없어 홈 화면 앱으로만 가능
+const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;
+function goFull() {
+  const d = document.documentElement;
+  if (!isTouch || standalone || document.fullscreenElement || document.webkitFullscreenElement) return;
+  try { (d.requestFullscreen?.({ navigationUI: 'hide' }) ?? d.webkitRequestFullscreen?.())?.catch?.(() => {}); } catch (e) { /* 미지원 */ }
+}
+if (isTouch) addEventListener('touchend', () => { if (state.mode !== 'start') goFull(); });
+if (isTouch && !standalone && !document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen)
+  $('fsHint').textContent = '전체화면: 공유 버튼 → "홈 화면에 추가" 후 홈 화면 아이콘으로 실행';
 $('start').addEventListener('click', () => {
+  goFull();
   $('start').classList.add('hidden');
   try { ctx.audio = createAudio(); ctx.audio.setVolumes(vol); ctx.audio.start(); } catch (e) { console.error('오디오 초기화 실패', e); ctx.audio = silent; }
-  if (isTouch) { $('touch').classList.remove('hidden'); ctx.player.initTouch(); document.documentElement.requestFullscreen?.().catch(() => {}); } // 주소창 숨김(iOS 미지원)
+  if (isTouch) { $('touch').classList.remove('hidden'); ctx.player.initTouch(); }
   setMode('play'); ctx.lock();
 });
 
