@@ -25,7 +25,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe9f1; c
 #start small { opacity: .7; }
 
 .panel { position: fixed; z-index: 30; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, 92vw);
-  max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 22px 24px;
+  max-height: 90vh; max-height: 90dvh; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 22px 24px;
   background: rgba(250,247,240,.95); border-radius: 18px; box-shadow: 0 10px 40px rgba(0,0,0,.2); }
 .panel h2 { font-size: 20px; color: #5c7a68; }
 .panel label { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 14px; }
@@ -41,10 +41,13 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe9f1; c
 #bookText { white-space: pre-line; line-height: 1.9; font-size: 17px; min-height: 170px; font-family: "Nanum Myeongjo", serif; }
 
 #touch { position: fixed; inset: 0; z-index: 7; pointer-events: none; }
-#joy { position: absolute; left: 30px; bottom: 30px; width: 120px; height: 120px; border-radius: 50%;
+#joy { position: absolute; left: calc(30px + env(safe-area-inset-left)); bottom: calc(30px + env(safe-area-inset-bottom)); width: 120px; height: 120px; border-radius: 50%;
   background: rgba(255,255,255,.18); border: 2px solid rgba(255,255,255,.35); }
 #knob { position: absolute; left: 33px; top: 33px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.5); }
-#menuBtn, #dropBtn { position: absolute; pointer-events: auto; border: 0; border-radius: 12px; background: rgba(40,45,55,.45);
+#menuBtn, #dropBtn, #waveBtn { position: absolute; pointer-events: auto; border: 0; border-radius: 12px; background: rgba(40,45,55,.45);
   color: #fff; padding: 10px 14px; font-size: 16px; }
-#menuBtn { right: 14px; top: 14px; }
-#dropBtn { right: 14px; bottom: 30px; }
+#menuBtn { right: calc(14px + env(safe-area-inset-right)); top: calc(14px + env(safe-area-inset-top)); }
+#dropBtn { right: calc(14px + env(safe-area-inset-right)); bottom: calc(30px + env(safe-area-inset-bottom)); }
+#waveBtn { right: calc(14px + env(safe-area-inset-right)); bottom: calc(86px + env(safe-area-inset-bottom)); font-size: 20px; padding: 8px 12px; }
+#online { position: fixed; right: 12px; top: 10px; z-index: 6; pointer-events: none; background: rgba(40,45,55,.45); color: #fff; border-radius: 10px; padding: 3px 10px; font-size: 12px; }
+.touch #online { right: auto; left: calc(14px + env(safe-area-inset-left)); top: calc(14px + env(safe-area-inset-top)); }

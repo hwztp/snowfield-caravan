@@ -9,10 +9,11 @@ import { buildCaravan } from './caravan.js';
 import { createLaptop } from './laptop.js';
 import { createAudio } from './audio.js';
 import { createFootprints } from './footprints.js';
+import { createMultiplayer } from './multiplayer.js';
 
 const $ = id => document.getElementById(id);
 const isTouch = matchMedia('(pointer: coarse)').matches;
-if (isTouch) { document.body.classList.add('touch'); $('startHint').textContent = '탭하여 시작'; $('keysHint').textContent = '왼쪽 조이스틱 이동 · 오른쪽 드래그 시점 · 탭 상호작용'; }
+if (isTouch) { document.body.classList.add('touch'); $('startHint').textContent = '탭하여 시작'; $('keysHint').textContent = '왼쪽 조이스틱 이동 · 오른쪽 드래그 시점 · 탭 상호작용 · 👋 손 흔들기'; }
 const state = { mode: 'start' };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -36,6 +37,8 @@ ctx.player = createPlayer(ctx);
 ctx.caravan = buildCaravan(ctx);
 try { ctx.laptop = createLaptop(ctx); } catch (e) { console.error('노트북 초기화 실패', e); }
 const prints = createFootprints(scene);
+// 네트워크/모델 로딩 실패해도 혼자 플레이는 그대로 동작
+createMultiplayer(ctx, n => ($('online').textContent = `접속 ${n}명`)).then(m => (ctx.mp = m), e => { console.error('멀티플레이 연결 실패', e); $('online').textContent = '오프라인'; });
 
 // ---- 모드/패널 ----
 ctx.lock = () => { if (isTouch) return; try { renderer.domElement.requestPointerLock()?.catch?.(() => {}); } catch (e) { /* 브라우저가 잠시 거부 */ } };
@@ -59,7 +62,7 @@ $('menuBtn').onclick = openMenu;
 $('start').addEventListener('click', () => {
   $('start').classList.add('hidden');
   try { ctx.audio = createAudio(); ctx.audio.setVolumes(vol); ctx.audio.start(); } catch (e) { console.error('오디오 초기화 실패', e); ctx.audio = silent; }
-  if (isTouch) { $('touch').classList.remove('hidden'); ctx.player.initTouch(); }
+  if (isTouch) { $('touch').classList.remove('hidden'); ctx.player.initTouch(); document.documentElement.requestFullscreen?.().catch(() => {}); } // 주소창 숨김(iOS 미지원)
   setMode('play'); ctx.lock();
 });
 
@@ -69,9 +72,11 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyE') ctx.inter.press();
   if (e.code === 'KeyG') ctx.inter.drop();
   if (e.code === 'KeyR') ctx.inter.inspect();
+  if (e.code === 'KeyQ') ctx.mp?.wave();
 });
 $('prompt').onclick = () => ctx.inter.press();
 $('dropBtn').onclick = () => ctx.inter.drop();
+$('waveBtn').onclick = () => ctx.mp?.wave();
 ctx.player.onTap = () => ctx.inter.press();
 
 // ---- 설정 ----
@@ -117,6 +122,7 @@ renderer.setAnimationLoop(() => {
   ctx.caravan.update(dt, t);
   ctx.inter.update();
   prints.update(t);
+  ctx.mp?.update(dt);
   const s = ctx.caravan.sounds(cp);
   ctx.audio.update(dt, t, {
     snow: ctx.world.snow, inside: ctx.caravan.isInside(cp), lakeD: Math.max(0, (lakeE(cp.x, cp.z) - 1) * LAKE.b),

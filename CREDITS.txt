@@ -29,3 +29,6 @@
 
 [유튜브]
 - 노트북 화면의 영상은 사용자가 붙여넣은 링크를 YouTube IFrame Player API로 재생(콘텐츠 권리는 각 영상 소유자).
+
+RobotExpressive.glb — Tomás Laulhé (CC0), three.js examples
+Trystero (MIT) — P2P 멀티플레이, CDN 로드
